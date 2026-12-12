@@ -35,9 +35,8 @@ La tarea reescribe, en los 3 idiomas:
 
 - las filas de "Próximas fechas" (zona marcada con `FECHAS:INICIO` / `FECHAS:FIN`),
 - el JSON-LD de eventos (`SEO-BOOST: eventos`),
-- la frase "Próxima fecha: …" de la bio en español: es la próxima fecha del **ciclo en La Tierra
-  Invisible** (filas cuyo Lugar dice "La Tierra Invisible" o cuya calle es Centenera 1099), no
-  la próxima fecha a secas. Si no hay ninguna cargada, dice "a confirmar".
+- la frase "Próxima fecha: …" de la bio en español: es la próxima fecha cargada, sea donde sea.
+  Sin fechas cargadas dice "marzo de 2027" (desde el 1/3/2027, "a confirmar").
 
 **Qué hacer:** agregar, editar o borrar filas en la planilla (la pestaña "Cómo usar"
 explica cada columna). Se ven siempre las 2 próximas fechas y el resto aparece al tocar
