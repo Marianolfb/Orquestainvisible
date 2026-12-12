@@ -35,8 +35,7 @@ La tarea reescribe, en los 3 idiomas:
 
 - las filas de "Próximas fechas" (zona marcada con `FECHAS:INICIO` / `FECHAS:FIN`),
 - el JSON-LD de eventos (`SEO-BOOST: eventos`),
-- la frase "Próxima fecha: …" de la bio en español: es la próxima fecha cargada, sea donde sea.
-  Sin fechas cargadas dice "marzo de 2027" (desde el 1/3/2027, "a confirmar").
+- en la bio en español, entre las marcas PROXIMA: hasta marzo de 2027 "El ciclo vuelve en marzo" y, aparte, "Próxima fecha: …, en <lugar>" (la próxima cargada, sea donde sea). Sin fechas: "El ciclo vuelve en marzo de 2027" (desde el 1/3/2027, "Próxima fecha: a confirmar").
 
 **Qué hacer:** agregar, editar o borrar filas en la planilla (la pestaña "Cómo usar"
 explica cada columna). Se ven siempre las 2 próximas fechas y el resto aparece al tocar

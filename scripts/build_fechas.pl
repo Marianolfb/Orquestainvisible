@@ -2,7 +2,7 @@
 # Genera "Próximas fechas" en los 7 idiomas a partir de la planilla de Google (CSV):
 #   - las filas visibles de la sección #conciertos
 #   - el JSON-LD de eventos (SEO-BOOST: eventos)
-#   - la frase "Próxima fecha: ..." de la bio en español
+#   - el aviso del ciclo y "Próxima fecha: ..." de la bio en español (entre las marcas PROXIMA)
 # Uso: perl scripts/build_fechas.pl fechas.csv [raiz-del-sitio]
 # La planilla es la fuente de verdad: lo que se cargue a mano en esas zonas del HTML se pisa.
 # Si algo de la planilla está mal, no toca nada y sale con error (el sitio queda como estaba).
@@ -281,13 +281,18 @@ sub schema_block {
     return "    <!-- SEO-BOOST: eventos -->\n    <script type=\"application/ld+json\">\n$txt\n    </script>";
 }
 sub bio_sentence {
-    # La próxima fecha, sea donde sea. Sin fechas cargadas, avisa que se vuelve en marzo de 2027.
+    # Hasta marzo de 2027 avisa que el ciclo está en pausa. Aparte, la próxima fecha (sea donde sea) y el lugar.
     my ($e) = @events;
-    return ($today lt '2027-03-01' ? 'Próxima fecha: marzo de 2027.' : 'Próxima fecha: a confirmar.') unless $e;
+    my $pausa = $today lt '2027-03-01';
+    unless ($e) { return $pausa ? ' El ciclo vuelve en marzo de 2027.' : "</p>\n                    <p>Próxima fecha: a confirmar."; }
     my $d = $e->{date};
     my @w = gmtime(timegm(0, 0, 12, $d->{d}, $d->{m} - 1, $d->{y}));
-    return sprintf('Próxima fecha: %s %d de %s de %d.', $DIAS[$w[6]], $d->{d}, $MESES[$d->{m} - 1], $d->{y});
+    my $lugar = $e->{lugar} =~ /^(?:La|El|Los|Las) / ? $e->{lugar} : "el $e->{lugar}";
+    return ($pausa ? ' El ciclo vuelve en marzo.' : '')
+         . "</p>\n                    <p>"
+         . sprintf('Próxima fecha: %s %d de %s de %d, en %s.', $DIAS[$w[6]], $d->{d}, $MESES[$d->{m} - 1], $d->{y}, he($lugar));
 }
+
 
 # ---------- reescribir los 7 index.html ----------
 my %new;
@@ -331,7 +336,7 @@ for my $lang (@LANGS) {
     # 3) bio en español
     if ($lang eq 'es') {
         my $s = bio_sentence();
-        $html =~ s/Próxima fecha: [^.\n<]*\./$s/ or fail("no encontré la frase 'Próxima fecha' en la bio de $f");
+        $html =~ s/<!--PROXIMA:INICIO-->.*?<!--PROXIMA:FIN-->/<!--PROXIMA:INICIO-->$s<!--PROXIMA:FIN-->/s or fail("no encontré las marcas PROXIMA en la bio de $f");
     }
     $new{$lang} = [$f, $html, $orig, $FILE{$lang}];
 }
