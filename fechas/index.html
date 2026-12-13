@@ -121,6 +121,10 @@
         .vista-fecha { font-family: 'Oswald', sans-serif; font-size: 1.05rem; color: var(--rojo2); white-space: nowrap; }
         .vista-info b { display: block; font-family: 'Oswald', sans-serif; font-size: 1rem; text-transform: uppercase; letter-spacing: .5px; }
         .vista-info span { color: var(--suave); font-size: .75rem; }
+        .vista-flyer { display: block; max-width: 130px; max-height: 170px; margin: 0 0 10px; border-radius: 6px; }
+        .flyer-actual { display: flex; gap: 14px; align-items: flex-start; margin-bottom: 8px; }
+        .flyer-actual img { max-width: 90px; max-height: 120px; border-radius: 6px; border: 1px solid #333; }
+        input[type="file"] { padding: 10px 12px; font-size: .8rem; }
         .vista-btn { font-family: 'Oswald', sans-serif; font-size: .75rem; letter-spacing: 1px; border: 2px solid #fff; padding: 6px 14px; white-space: nowrap; }
 
         @media (max-width: 640px) {
@@ -230,8 +234,16 @@
             </div>
         </div>
 
+        <div id="caja-flyer" class="oculto">
+            <label for="f-flyer">Flyer</label>
+            <div id="flyer-actual" class="flyer-actual oculto"><img id="flyer-img" alt="Flyer cargado"><button id="flyer-quitar" class="chico peligro" type="button">Quitar</button></div>
+            <input id="f-flyer" type="file" accept="image/*">
+            <p class="nota">La imagen del flyer, desde el celu o la compu.</p>
+        </div>
+
         <div class="vista" aria-live="polite">
             <small>Así se va a ver en la web</small>
+            <img id="v-flyer" class="vista-flyer oculto" alt="">
             <div class="vista-fila">
                 <span class="vista-fecha" id="v-fecha">—</span>
                 <div class="vista-info"><b id="v-nombre">Nombre del evento</b><span id="v-donde">Hora - lugar</span></div>
@@ -264,7 +276,7 @@
     var URL_SCRIPT = 'https://script.google.com/macros/s/AKfycbx1Zbm2Hps8pQyxT-miKACkqQkr53CTZ5EXMSTx1LgVigNFA-Hq_1TLrJQcVntBy3Ks/exec';
 
     var $ = function (id) { return document.getElementById(id); };
-    var estado = { quien: '', codigo: '', filas: [], editando: null, borrando: null };
+    var estado = { quien: '', codigo: '', filas: [], editando: null, borrando: null, flyer: '', imagen: '' };
     var DIAS = ['dom', 'lun', 'mar', 'mié', 'jue', 'vie', 'sáb'];
     var MESES = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
     var icono = function (n) { return '<svg class="i" aria-hidden="true"><use href="#i-' + n + '"/></svg>'; };
@@ -324,6 +336,7 @@
         if (pr) chips.push('<span class="pastilla">' + icono('pesos') + pr + '</span>');
         if (f.boton === 'Reservar') chips.push('<span class="pastilla reservar">Botón RESERVAR</span>');
         else if (f.boton) chips.push('<span class="pastilla masinfo">Botón +INFO</span>');
+        if (f.flyer) chips.push('<span class="pastilla">Con flyer</span>');
         if (f.organiza === 'SÍ') chips.push('<span class="pastilla">' + icono('estrella') + 'La organiza la orquesta</span>');
         if (f.mostrar === 'NO') chips.push('<span class="pastilla oculta">' + icono('ojo-no') + 'Oculta en la web</span>');
         if (f.link) chips.push('<a class="pastilla" href="' + esc(f.link) + '" target="_blank" rel="noopener" title="Abrir el link en otra pestaña">' + icono('link') + 'Abrir link</a>');
@@ -407,6 +420,36 @@
         btn.textContent = b === 'Reservar' ? 'RESERVAR' : '+INFO';
         $('v-oculta').className = 'nota' + ($('f-mostrar').value === 'NO' ? '' : ' oculto');
     }
+
+    // ---------- flyer ----------
+    function verFlyer() {
+        var m = /drive\.google\.com\/file\/d\/([\w-]+)/.exec(estado.flyer);
+        var src = estado.imagen ? 'data:image/jpeg;base64,' + estado.imagen : m ? 'https://drive.google.com/thumbnail?id=' + m[1] + '&sz=w400' : estado.flyer;
+        $('flyer-actual').className = 'flyer-actual' + (src ? '' : ' oculto');
+        $('v-flyer').className = 'vista-flyer' + (src ? '' : ' oculto');
+        if (src) { $('flyer-img').src = src; $('v-flyer').src = src; }
+    }
+    $('f-flyer').addEventListener('change', function () {
+        var archivo = this.files[0];
+        if (!archivo) return;
+        var url = URL.createObjectURL(archivo), img = new Image();
+        img.onload = function () {
+            // se achica antes de subir: las fotos del celu pesan muchísimo
+            var escala = Math.min(1, 1200 / Math.max(img.width, img.height));
+            var lienzo = document.createElement('canvas');
+            lienzo.width = Math.round(img.width * escala); lienzo.height = Math.round(img.height * escala);
+            var c = lienzo.getContext('2d');
+            c.fillStyle = '#000'; c.fillRect(0, 0, lienzo.width, lienzo.height);
+            c.drawImage(img, 0, 0, lienzo.width, lienzo.height);
+            estado.imagen = lienzo.toDataURL('image/jpeg', .85).split(',')[1];
+            URL.revokeObjectURL(url);
+            $('f-error').className = 'error-form oculto';
+            verFlyer();
+        };
+        img.onerror = function () { URL.revokeObjectURL(url); $('f-flyer').value = ''; errorForm('No pude leer esa imagen. Probá con un JPG o PNG.'); };
+        img.src = url;
+    });
+    $('flyer-quitar').addEventListener('click', function () { estado.flyer = ''; estado.imagen = ''; $('f-flyer').value = ''; verFlyer(); });
     ['f-fecha', 'f-hora', 'f-nombre', 'f-lugar', 'f-calle', 'f-ciudad', 'f-boton', 'f-mostrar'].forEach(function (id) {
         $(id).addEventListener('input', vistaPrevia); $(id).addEventListener('change', vistaPrevia);
     });
@@ -426,6 +469,10 @@
         $('f-organiza').value = f ? (f.organiza === 'SÍ' ? 'SÍ' : 'NO') : 'NO';
         $('f-mostrar').value = f ? (f.mostrar === 'NO' ? 'NO' : 'SÍ') : 'SÍ';
         $('f-error').className = 'error-form oculto';
+        // el campo aparece sólo si el formulario conectado a la planilla ya sabe guardar flyers
+        $('caja-flyer').className = estado.filas.some(function (x) { return 'flyer' in x; }) || !estado.filas.length ? '' : 'oculto';
+        estado.flyer = f && f.flyer ? f.flyer : ''; estado.imagen = ''; $('f-flyer').value = '';
+        verFlyer();
         vistaPrevia();
         $('dlg-fecha').showModal();
     }
@@ -446,14 +493,14 @@
             fecha: deIso($('f-fecha').value), hora: $('f-hora').value, nombre: $('f-nombre').value.trim(),
             lugar: $('f-lugar').value.trim(), calle: $('f-calle').value.trim(), ciudad: $('f-ciudad').value.trim(),
             boton: $('f-boton').value, link: $('f-link').value.trim(), precio: $('f-precio').value.trim(),
-            organiza: $('f-organiza').value, mostrar: $('f-mostrar').value
+            organiza: $('f-organiza').value, mostrar: $('f-mostrar').value, flyer: estado.flyer
         };
         if (!datos.fecha) return errorForm('Falta la fecha.', 'f-fecha');
         if (!datos.nombre) return errorForm('Falta el nombre del evento.', 'f-nombre');
         if (datos.link && !/^https?:\/\//i.test(datos.link)) return errorForm('El link tiene que empezar con http:// o https://', 'f-link');
         if (datos.boton && !datos.link) return errorForm('Elegiste un botón, así que falta el link.', 'f-link');
         var b = $('f-guardar'); ocupado(b, true, 'Guardando');
-        llamar('guardar', { datos: datos, fila: estado.editando ? estado.editando.fila : null, huella: estado.editando ? estado.editando.huella : null })
+        llamar('guardar', { datos: datos, imagen: estado.imagen || null, fila: estado.editando ? estado.editando.fila : null, huella: estado.editando ? estado.editando.huella : null })
             .then(function (j) {
                 estado.filas = j.filas; dibujar(); $('dlg-fecha').close();
                 aviso(j.mensaje + ' La web se actualiza sola en unos 3 minutos.', 'ok');

@@ -1,6 +1,7 @@
 #!/usr/bin/perl
 # Genera "Próximas fechas" en los 7 idiomas a partir de la planilla de Google (CSV):
-#   - las filas visibles de la sección #conciertos
+#   - las filas visibles de la sección #conciertos, con el flyer de cada fecha
+#   - flyers/ (las imágenes) y flyers/flyers.json (lo lee la cartelera de entradas.)
 #   - el JSON-LD de eventos (SEO-BOOST: eventos)
 #   - el aviso del ciclo y "Próxima fecha: ..." de la bio en español (entre las marcas PROXIMA)
 # Uso: perl scripts/build_fechas.pl fechas.csv [raiz-del-sitio]
@@ -11,6 +12,8 @@ use Encode qw(decode encode);
 use JSON::PP;
 use Time::Local qw(timegm);
 use Unicode::Normalize qw(NFD);
+use Digest::MD5 qw(md5_hex);
+use File::Temp qw(tempdir);
 binmode(STDOUT, ':encoding(UTF-8)');
 binmode(STDERR, ':encoding(UTF-8)');
 
@@ -110,6 +113,7 @@ for my $i (0 .. $#{$all[$hdr_idx]}) {
     elsif ($h =~ /^mostrar/)                   { $col{mostrar} //= $i }
     elsif ($h =~ /^pais/)                      { $col{pais}    //= $i }
     elsif ($h =~ /^moneda/)                    { $col{moneda}  //= $i }
+    elsif ($h =~ /^flyer/)                     { $col{flyer}   //= $i }
 }
 for my $k (qw(fecha hora nombre)) { fail("falta la columna \"$k\" en la planilla") unless defined $col{$k}; }
 
@@ -187,11 +191,88 @@ for my $ri ($hdr_idx + 1 .. $#all) {
     $e{moneda} = length $cell->('moneda') ? uc $cell->('moneda') : 'ARS';
     push @errors, "fila $line: País \"$e{pais}\" debe ser un código de 2 letras (AR, DE, IT...)" unless $e{pais} =~ /^[A-Z]{2}$/;
     push @errors, "fila $line: Moneda \"$e{moneda}\" debe ser un código de 3 letras (ARS, EUR...)" unless $e{moneda} =~ /^[A-Z]{3}$/;
+    $e{flyer_col} = $cell->('flyer');   # opcional: link de la imagen (lo pone el formulario)
     push @events, \%e;
 }
 if (@errors) { fail("hay datos que no entiendo en la planilla; no se tocó el sitio:\n  - " . join("\n  - ", @errors)); }
 
 @events = sort { $a->{date}{iso} cmp $b->{date}{iso} || (($a->{time} // -1) <=> ($b->{time} // -1)) } @events;
+
+# ---------- flyers ----------
+# Es el que se carga en la ficha de la fecha (columna "Flyer"). Se guarda una copia en flyers/ para
+# no depender de donde esté. Un flyer que no se consigue nunca frena la actualización: la fecha sale
+# sin imagen y se reintenta la próxima vez.
+my $UA = 'Mozilla/5.0 (compatible; fechas-bot; +' . $BASE . ')';
+my $FDIR = "$root/flyers";
+my $tmpdir = tempdir(CLEANUP => 1);
+
+sub baja {
+    my ($url, $dest) = @_;
+    return 0 unless $url =~ m{^https?://}i;
+    unlink $dest;
+    my $rc = system('curl', '-sSfL', '--max-time', '25', '--max-filesize', '12000000',
+                    '--proto', '=http,https', '--proto-redir', '=http,https', '-A', $UA, '-o', $dest, '--', encode('UTF-8', $url));
+    return $rc == 0 && -s $dest;
+}
+sub lee { my ($f) = @_; open my $h, '<:raw', $f or return ''; local $/; my $b = <$h>; close $h; return $b // ''; }
+sub tipo_imagen {
+    my ($f) = @_;
+    open my $h, '<:raw', $f or return undef; read $h, my $b, 12; close $h;
+    return 'jpeg' if $b =~ /^\xFF\xD8\xFF/;
+    return 'png'  if $b =~ /^\x89PNG/;
+    return 'gif'  if $b =~ /^GIF8/;
+    return 'webp' if $b =~ /^RIFF....WEBP/s;
+    return undef;
+}
+sub url_de_drive {
+    my ($u) = @_;
+    return $u =~ m{^https?://drive\.google\.com/(?:file/d/|(?:open|uc)\?(?:[^#]*&)?id=)([\w-]+)}i
+        ? "https://drive.google.com/thumbnail?id=$1&sz=w1000" : $u;
+}
+sub guardar_flyer {
+    my ($img_url) = @_;
+    my $orig = "$tmpdir/imagen";
+    return undef unless baja($img_url, $orig);
+    my $tipo = tipo_imagen($orig) or return undef;
+    mkdir $FDIR unless -d $FDIR;
+    my $nombre = substr(md5_hex(encode('UTF-8', $img_url)), 0, 12);
+    my $conv = $ENV{CONVERT} // 'convert';
+    my $rc = system($conv, "$tipo:$orig\[0]", '-auto-orient', '-resize', '800x1200>', '-strip', '-quality', '80', "$FDIR/$nombre.webp");
+    return "flyers/$nombre.webp" if $rc == 0 && -s "$FDIR/$nombre.webp";
+    return undef if -s $orig > 1_500_000;           # sin ImageMagick: solo imágenes livianas, tal cual
+    my $ext = $tipo eq 'jpeg' ? 'jpg' : $tipo;
+    open my $out, '>:raw', "$FDIR/$nombre.$ext" or return undef;
+    print $out lee($orig); close $out;
+    return "flyers/$nombre.$ext";
+}
+{
+    my $json_path = "$FDIR/flyers.json";
+    my $antes = -f $json_path ? (eval { JSON::PP->new->utf8->decode(lee($json_path)) } || {}) : {};
+    my %ahora;
+    for my $e (@events) {
+        my $src = $e->{flyer_col};
+        next unless $src =~ m{^https?://}i;
+        my $clave = "$e->{date}{iso}|$e->{nombre}";
+        my $previo = $antes->{$clave};
+        my $archivo;
+        if ($previo && $previo->{src} eq $src && -f "$root/$previo->{flyer}") {
+            $archivo = $previo->{flyer};
+        } else {
+            $archivo = eval { guardar_flyer(url_de_drive($src)) };
+            print $archivo ? "flyer guardado: $clave\n" : "sin flyer: $clave\n";
+        }
+        next unless $archivo;
+        $e->{flyer} = $archivo;
+        $ahora{$clave} = { src => $src, flyer => $archivo };
+    }
+    mkdir $FDIR unless -d $FDIR;
+    my $txt = JSON::PP->new->utf8->canonical->pretty->encode(\%ahora);
+    if (!-f $json_path || lee($json_path) ne $txt) {
+        open my $out, '>:raw', $json_path or fail("no pude escribir $json_path: $!");
+        print $out $txt; close $out;
+    }
+}
+my $HAY_FLYERS = grep { $_->{flyer} } @events;
 
 # ---------- formateo por idioma ----------
 sub city_display { my ($lang, $e) = @_; return norm($e->{ciudad}) eq 'caba' ? $CABA{$lang} : $e->{ciudad}; }
@@ -225,8 +306,18 @@ sub row_html {
             : $e->{boton} eq 'info'     ? sprintf('<a href="%s" target="_blank" class="btn-ticket">+INFO</a>', he($e->{link}))
             :                             '';   # sin botón elegido: no se muestra ninguno
     my $i0 = ' ' x $ind; my $i1 = ' ' x ($ind + 4); my $i2 = ' ' x ($ind + 8);
+    # Si alguna fecha tiene flyer, las que no tienen dejan el hueco para que los textos queden alineados.
+    my $flyer = '';
+    if ($e->{flyer}) {
+        my $img = sprintf('<img src="/%s" alt="Flyer: %s" loading="lazy">', he($e->{flyer}), he($e->{nombre}));
+        $flyer = $e->{boton} ne '' ? sprintf('%s<a class="show-flyer" href="%s" target="_blank">%s</a>', $i1, he($e->{link}), $img) . "\n"
+                                   : "$i1<div class=\"show-flyer\">$img</div>\n";
+    } elsif ($HAY_FLYERS) {
+        $flyer = "$i1<div class=\"show-flyer vacio\"></div>\n";
+    }
     return "$i0<div class=\"show-row reveal\">\n"
          . "$i1<div class=\"show-date\">" . dfmt($lang, $e->{date}) . "</div>\n"
+         . $flyer
          . "$i1<div class=\"show-info\">\n"
          . "$i2<h3>" . he($e->{nombre}) . "</h3>\n"
          . "$i2<p>" . he($p) . "</p>\n"
@@ -258,7 +349,7 @@ sub schema_events {
             eventStatus => 'https://schema.org/EventScheduled',
             eventAttendanceMode => 'https://schema.org/OfflineEventAttendanceMode',
             url => $url,
-            image => "$BASE/orquesta-invisible-tango-contemporaneo-buenos-aires.jpg",
+            image => $e->{flyer} ? "$BASE/$e->{flyer}" : "$BASE/orquesta-invisible-tango-contemporaneo-buenos-aires.jpg",
             location => { '@type' => 'Place', name => $e->{lugar}, address => \%addr },
             performer => { '@type' => 'MusicGroup', name => 'Orquesta Invisible', url => "$BASE/" },
         );

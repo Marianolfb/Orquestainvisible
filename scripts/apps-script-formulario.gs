@@ -13,7 +13,8 @@
 var FORM_SHEET_ID = '1UMtT92XTP9xrj_abXEV3wLVwNgxh3C5c-c_U3IOHH10';
 var FORM_HOJA = 'Fechas';
 var FORM_HOJA_CAMBIOS = 'Cambios';
-var FORM_CAMPOS = ['fecha', 'hora', 'nombre', 'lugar', 'calle', 'ciudad', 'boton', 'link', 'precio', 'organiza', 'mostrar', 'pais', 'moneda'];
+var FORM_CAMPOS = ['fecha', 'hora', 'nombre', 'lugar', 'calle', 'ciudad', 'boton', 'link', 'precio', 'organiza', 'mostrar', 'pais', 'moneda', 'flyer'];
+var FORM_CARPETA_FLYERS = 'Flyers de las fechas (web)';
 
 function doGet() {
   return formJson_({ ok: true, mensaje: 'Formulario de fechas de la Orquesta Invisible' });
@@ -80,7 +81,7 @@ function formMapa_(hoja) {
       var clave = /^fecha/.test(h) ? 'fecha' : /^hora/.test(h) ? 'hora' : /^nombre/.test(h) ? 'nombre' : /^lugar/.test(h) ? 'lugar'
         : /^calle/.test(h) ? 'calle' : /^ciudad/.test(h) ? 'ciudad' : /^bot/.test(h) ? 'boton' : /^link/.test(h) ? 'link'
         : /^precio/.test(h) ? 'precio' : /^organiza/.test(h) ? 'organiza' : /^mostrar/.test(h) ? 'mostrar'
-        : /^pais/.test(h) ? 'pais' : /^moneda/.test(h) ? 'moneda' : null;
+        : /^pais/.test(h) ? 'pais' : /^moneda/.test(h) ? 'moneda' : /^flyer/.test(h) ? 'flyer' : null;
       if (clave && col[clave] === undefined) col[clave] = i + 1;
     });
     ['fecha', 'hora', 'nombre'].forEach(function (k) {
@@ -167,6 +168,10 @@ function formValidar_(d) {
     x.precio = n;
   }
 
+  // si la página no manda nada (una vieja guardada en el aparato) no se toca el flyer cargado
+  x.flyer = d.flyer === undefined ? undefined : String(d.flyer || '').trim();
+  if (x.flyer && !/^https?:\/\//i.test(x.flyer)) return { error: 'El link del flyer tiene que empezar con http:// o https://' };
+
   x.organiza = d.organiza === 'SÍ' ? 'SÍ' : 'NO';
   x.mostrar = d.mostrar === 'NO' ? 'NO' : 'SÍ';
   return { datos: x };
@@ -179,8 +184,8 @@ function formEscribir_(hoja, mapa, fila, x) {
     c.setNumberFormat('@');
     c.setValue(x[k]);
   });
-  ['nombre', 'lugar', 'calle', 'ciudad', 'boton', 'link', 'precio', 'organiza', 'mostrar'].forEach(function (k) {
-    if (!mapa.col[k]) return;
+  ['nombre', 'lugar', 'calle', 'ciudad', 'boton', 'link', 'precio', 'organiza', 'mostrar', 'flyer'].forEach(function (k) {
+    if (!mapa.col[k] || x[k] === undefined) return;
     hoja.getRange(fila, mapa.col[k]).setValue(x[k]);
   });
 }
@@ -203,11 +208,34 @@ function formGuardar_(pedido, quien) {
     fila = formUltimaFilaConDatos_(hoja, mapa) + 1;
     accion = 'Agregó';
   }
+  if (pedido.imagen) {
+    var subida = formSubirFlyer_(pedido.imagen, x);
+    if (subida.error) return { ok: false, error: subida.error };
+    x.flyer = subida.link;
+  }
+  // la columna se agrega sola la primera vez que se carga un flyer
+  if (x.flyer && !mapa.col.flyer) {
+    mapa.col.flyer = hoja.getLastColumn() + 1;
+    hoja.getRange(mapa.filaCab, mapa.col.flyer).setValue('Flyer');
+  }
   formEscribir_(hoja, mapa, fila, x);
   SpreadsheetApp.flush();
   formAnotar_(quien, accion, x.fecha + ' ' + x.hora + ' · ' + x.nombre + ' · ' + x.lugar);
   formAvisarWeb_();
   return { ok: true, mensaje: accion === 'Agregó' ? 'Fecha agregada.' : 'Cambios guardados.', filas: formListar_() };
+}
+
+// Guarda en Drive la imagen que manda la página (JPG ya achicado) y devuelve su link para la planilla.
+function formSubirFlyer_(base64, x) {
+  if (String(base64).length > 4000000) return { error: 'La imagen es demasiado pesada.' };
+  if (String(base64).indexOf('/9j/') !== 0) return { error: 'No pude leer la imagen. Probá con otra.' };
+  var nombre = x.fecha.split('/').reverse().join('-') + ' ' + x.nombre + '.jpg';
+  var blob = Utilities.newBlob(Utilities.base64Decode(base64), 'image/jpeg', nombre);
+  var carpetas = DriveApp.getFoldersByName(FORM_CARPETA_FLYERS);
+  var carpeta = carpetas.hasNext() ? carpetas.next() : DriveApp.createFolder(FORM_CARPETA_FLYERS);
+  var archivo = carpeta.createFile(blob);
+  archivo.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW);
+  return { link: 'https://drive.google.com/file/d/' + archivo.getId() + '/view' };
 }
 
 function formBorrar_(pedido, quien) {

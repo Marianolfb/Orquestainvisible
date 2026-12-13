@@ -49,7 +49,13 @@ No hace falta tocar el sitio.
 Si se deja vacío, esa fecha **no muestra botón** (no hay nada automático). Si se elige un botón
 hay que cargar también el Link; si falta, la tarea avisa con un error y no cambia nada.
 
-**No editar a mano** esas zonas en los `index.html`: la próxima corrida las pisa.
+**Flyer de cada fecha:** se carga en el formulario (`/fechas/`, campo "Flyer"), que guarda la
+imagen en Drive (carpeta "Flyers de las fechas (web)") y anota el link en la columna "Flyer" de la
+planilla. La tarea copia la imagen a `flyers/`, la muestra en "Próximas fechas" y escribe
+`flyers/flyers.json`, que también lee la cartelera de `entradas.orquestainvisible.musica.ar`.
+No se busca sola en ninguna página: sin flyer cargado, la fecha sale sin imagen.
+
+**No editar a mano** esas zonas en los `index.html` ni la carpeta `flyers/`: la próxima corrida las pisa.
 
 **Apps Script del aviso:** proyecto independiente "Publicar fechas en la web" (script.google.com,
 cuenta de la orquesta). Usa un token de GitHub (fine-grained, solo el repo, permiso Actions: Read and write)
