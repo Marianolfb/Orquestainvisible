@@ -238,6 +238,11 @@ function formSubirFlyer_(base64, x) {
   return { link: 'https://drive.google.com/file/d/' + archivo.getId() + '/view' };
 }
 
+// Correr UNA vez a mano desde el editor después de cambiar este archivo: pide el permiso de Drive.
+function autorizarFlyers() {
+  if (!DriveApp.getFoldersByName(FORM_CARPETA_FLYERS).hasNext()) DriveApp.createFolder(FORM_CARPETA_FLYERS);
+}
+
 function formBorrar_(pedido, quien) {
   var hoja = formHoja_();
   var mapa = formMapa_(hoja);
